@@ -1,14 +1,15 @@
 # Mini-Analyze
 
-An AI data scientist agent that analyzes CSV data and generates comprehensive reports.
+An AI-powered data science assistant built with Streamlit that helps you analyze CSV data, clean datasets, train machine learning models, and generate comprehensive reports.
 
 ## Features
 
-- 📊 **Data Understanding**: Automated EDA with quality checks
-- 🧹 **Data Preparation**: Intelligent cleaning and transformation
-- 🤖 **Modeling**: Automated model selection and training
-- 📈 **Evaluation**: Performance metrics and visualizations
-- 📝 **Report Generation**: Complete markdown report with code
+- 📂 **Upload & Schema**: Upload CSV files and explore dataset structure
+- 🧹 **Data Preparation**: Intelligent data cleaning and transformation with AI assistance
+- 📊 **Data Visualization**: Generate interactive charts and explore correlations
+- 🤖 **Modeling & Evaluation**: Automated model selection, training, and performance evaluation
+- 📝 **Report Generation**: Download automated PDF reports with insights and code
+- 💬 **AI Chatbot**: Interactive AI assistant in the sidebar to help with dataset-specific questions
 
 ## Installation
 
@@ -23,101 +24,85 @@ cd mini-analyze
 pip install -r requirements.txt
 ```
 
-3. **Set up environment variables**:
+3. **Set up environment variables** (optional, for AI features):
 ```bash
-cp .env.example .env
-# Edit .env and add your OPENAI_API_KEY
+# Create a .env file in the root directory
+# Add your OPENAI_API_KEY (if using OpenAI models)
+OPENAI_API_KEY=your_api_key_here
 ```
 
 Get your OpenAI API key from: https://platform.openai.com/api-keys
 
 ## Usage
 
-### Option 1: Run with example script
+### Run the Streamlit App
 
+1. **Navigate to the streamlit_app directory**:
 ```bash
-python run_agent.py
+cd streamlit_app
 ```
 
-This will use the sample data in `data/airbnb_df.csv` with a predefined objective.
-
-### Option 2: Use in your own Python code
-
-```python
-from agent.agent import agent
-from agent.utils.tools import load_data
-
-# Load your CSV
-df = load_data("path/to/your/data.csv")
-
-# Define your business objective
-objective = "Your business question here"
-
-# Describe your columns
-data_card = """
-- column1: Description of column1
-- column2: Description of column2
-"""
-
-# Run the agent
-result = agent.invoke({
-    "df": df,
-    "objective": objective,
-    "data_card": data_card,
-})
-
-# Access the final report
-report = result["final_report"]["notebook_markdown"]
-print(report)
-```
-
-### Option 3: Use with LangGraph Studio
-
-1. Install LangGraph Studio:
+2. **Launch the app**:
 ```bash
-pip install langgraph-studio
+streamlit run streamlit_app.py
 ```
 
-2. Run:
-```bash
-langgraph dev
-```
-
-This will start a local server where you can interact with your agent through a web UI.
+3. **Use the app**:
+   - Upload a CSV file from the home page
+   - Navigate through the steps using the sidebar or cards:
+     - **Step 1**: Upload & Schema - Explore your dataset structure
+     - **Step 2**: Data Visualization - Generate interactive charts and correlations
+     - **Step 3**: Data Preparation - Handle missing values, duplicates, and outliers
+     - **Step 4**: Modeling & Evaluation - Train ML models and evaluate performance
+     - **Step 5**: Report - Download automated PDF reports with insights
+   - Use the AI chatbot in the sidebar (click `>>` to open) to ask dataset-specific questions
 
 ## Workflow
 
-The agent follows this workflow:
+The application guides you through a comprehensive data science workflow:
 
 ```
-START → Business Understanding → Data Understanding → Data Preparation 
-→ Modeling → Evaluation → Report Generation → END
+1. Upload & Schema → 2. Data Visualization → 3. Data Preparation 
+→ 4. Modeling & Evaluation → 5. Report Generation
 ```
 
-Each step builds on the previous one, creating a complete analysis pipeline.
+Each step builds on the previous one, creating a complete analysis pipeline. You can navigate between steps using the sidebar or the interactive cards on the home page.
 
 ## Project Structure
 
 ```
 mini-analyze/
-├── agent/
-│   ├── agent.py          # Graph definition
-│   └── utils/
-│       ├── nodes.py      # Node functions
-│       ├── state.py      # State schema
-│       ├── tools.py      # Utility functions
-│       └── prompts.py    # LLM prompts
-├── data/                 # CSV files
-├── run_agent.py          # Example runner script
-├── langgraph.json        # LangGraph configuration
-└── requirements.txt      # Dependencies
+├── streamlit_app/
+│   ├── streamlit_app.py           # Main Streamlit app
+│   ├── chatbot.py                 # AI chatbot implementation
+│   ├── utils.py                   # Utility functions
+│   ├── prompts.py                 # LLM prompts
+│   └── pages/
+│       ├── 01_📂_Upload_and_Schema.py      # Upload & schema page
+│       ├── 02_📊_Data_Visualization.py     # Visualization page
+│       ├── 03_Data_preparation.py          # Data cleaning page
+│       ├── 04_🤖_Modeling_and_Evaluation.py # Modeling page
+│       └── 05_📑_Report.py                 # Report generation page
+├── data/                          # Sample CSV files
+├── mini_analyze.md                # Project documentation
+├── requirements.txt               # Python dependencies
+└── README.md                      # This file
 ```
 
 ## Requirements
 
 - Python 3.9+
-- OpenAI API key
+- OpenAI API key (optional, for AI chatbot features)
 - See `requirements.txt` for full dependency list
+
+## Key Technologies
+
+- **Streamlit**: Interactive web application framework
+- **LangChain**: LLM integration and chatbot functionality
+- **Pandas**: Data manipulation and analysis
+- **Scikit-learn**: Machine learning models
+- **Matplotlib/Seaborn**: Data visualization
+- **ReportLab**: PDF report generation
 
 ## Contributing
 

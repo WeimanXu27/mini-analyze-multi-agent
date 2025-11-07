@@ -1,7 +1,0 @@
-{
-    "dependencies": ["langchain_openai", "langgraph", "pandas"],
-    "graphs": {
-      "mini_analyze": "./agent/agent.py:agent"
-    },
-    "env": "./.env"
-  }

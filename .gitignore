@@ -207,6 +207,6 @@ marimo/_lsp/
 __marimo__/
 
 /data
-run_agent.py
 
-
+# macOS
+.DS_Store

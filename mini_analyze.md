@@ -233,6 +233,8 @@ Note: DeploymentPlanningNode is now optional. We can fold deployment thinking in
 
 ## Future improvement
 1. Human-in-the-loop: allow user to give feedback and check on every node
-2. Input: integration with cloud platforms or database such as Google cloud, Snowflake or Airtable
-3. Output: save in json and parse to python notebook for download
-4. Prompt Engineering: reduce cost and get better cost and time efficiency
+2. Prompt Engineering: reduce cost and get better cost and time efficiency
+    - Input: integration with cloud platforms or database such as Google cloud, Snowflake or Airtable
+    - Output: save in json and parse to python notebook for download
+3. Frontend: Streamlit App
+4. API: FastAPI service
