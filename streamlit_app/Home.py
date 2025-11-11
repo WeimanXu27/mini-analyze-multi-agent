@@ -9,7 +9,7 @@ st.set_page_config(page_title="Mini Analyze", page_icon="🤖", layout="wide")
 st.markdown("""
     <style>
     .stApp {
-        background: linear-gradient(135deg, #89f7fe, #66a6ff);
+        background: linear-gradient(135deg, #1e3c72, #2a5298);
     }
     .main-title {
         text-align: center;
@@ -100,47 +100,13 @@ if uploaded_file is not None:
 
     st.success(f"✅ Uploaded: {uploaded_file.name}")
 
-# ===== Cards =====
-cards_html = """
-<div class="cards-container">
-    <a href="?page=01_📂_Upload_and_Schema" class="card">
-        <div class="card-icon">📂</div>
-        <div class="card-title">Step-1: Upload & Schema</div>
-        <div class="card-desc">Upload your dataset & explore its structure</div>
-    </a>
-    <a href="?page=02_🧹_Clean_Data" class="card">
-        <div class="card-icon">🧹</div>
-        <div class="card-title">Step-2: Clean Data</div>
-        <div class="card-desc">Handle missing values, duplicates & outliers</div>
-    </a>
-    <a href="?page=03_📊_Data_Visualization" class="card">
-        <div class="card-icon">📊</div>
-        <div class="card-title">Step-3: Visualize Data</div>
-        <div class="card-desc">Generate interactive charts & correlations</div>
-    </a>
-    <a href="?page=04_🤖_Modeling_and_Evaluation" class="card">
-        <div class="card-icon">🤖</div>
-        <div class="card-title">Step-4: Modeling</div>
-        <div class="card-desc">Train ML models & pick the best one</div>
-    </a>
-    <a href="?page=05_📑_Report" class="card">
-        <div class="card-icon">📑</div>
-        <div class="card-title">Step-5: Report</div>
-        <div class="card-desc">Download automated PDF reports with insights</div>
-    </a>
-</div>
-"""
-
-st.markdown(cards_html, unsafe_allow_html=True)
-
-# ===== Get Started Button =====
-st.markdown("""
-<div class="center-btn">
-    <a href="?page=01_📂_Upload_and_Schema" class="get-started-btn">✨ Get Started</a>
-</div>
-""", unsafe_allow_html=True)
-
 # ===== Handle Navigation =====
 query_params = st.query_params
 if "page" in query_params:
     st.switch_page(f"pages/{query_params['page']}.py")
+
+st.page_link("pages/01_📂_Upload_and_Schema.py", label="Step1: Upload & Schema", icon="📂")
+st.page_link("pages/02_📊_Data_Visualization.py", label="Step2: Data Visualization", icon="📊")
+st.page_link("pages/03_Data_preparation.py", label="Step3: Data Preparation", icon="🛠️")
+st.page_link("pages/04_🤖_Modeling_and_Evaluation.py", label="Step4: Modeling & Evaluation", icon="🤖")
+st.page_link("pages/05_📑_Report.py", label="Step5: Report", icon="📑")

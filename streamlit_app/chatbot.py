@@ -1,7 +1,7 @@
 import os
 import streamlit as st
 from dotenv import load_dotenv
-# from langchain_groq import ChatGroq
+
 from langchain_openai import ChatOpenAI
 
 load_dotenv()
@@ -14,6 +14,7 @@ def chatbot_sidebar():
         return
 
     df = st.session_state["dataset"]
+    data_card = st.session_state["data_card"]
 
     # Use the working model
     llm = ChatOpenAI(
@@ -32,7 +33,7 @@ def chatbot_sidebar():
             {df.head(5).to_string()}
 
             Schema:
-            {df.dtypes.to_string()}
+            {data_card.to_string()}
 
             Now answer the user’s question in plain English, based on the full dataset—not code experiments.
 

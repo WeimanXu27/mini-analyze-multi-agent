@@ -89,41 +89,4 @@ with st.container():
 st.subheader("👀 Data Preview")
 st.dataframe(df.head())
 
-# -------------------------
-# Cleaning Options
-# - Need to renovate with more cleaning options
-# -------------------------
-st.subheader("Cleaning Options")
-
-if st.checkbox("Remove Missing Values"):
-    df = df.dropna()
-
-if st.checkbox("Remove Duplicates"):
-    df = df.drop_duplicates()
-
-if st.checkbox("Standardize Column Names"):
-    df.columns = [col.strip().lower().replace(" ", "_") for col in df.columns]
-
-# -------------------------
-# Save Cleaned Data
-# -------------------------
-if st.button("💾 Save Cleaned Dataset"):
-    st.session_state["dataset"] = df  # replace original dataset
-    st.success("✅ Cleaned dataset saved! This version will be used in the next steps.")
-
-st.subheader("Preview of Cleaned Data")
-st.write(df.head())
-
-# -------------------------
-# Download Option
-# -------------------------
-csv = df.to_csv(index=False).encode("utf-8")
-st.download_button(
-    label="📥 Download as CSV",
-    data=csv,
-    file_name="cleaned_dataset.csv",
-    mime="text/csv",
-)
-
-
 chatbot_sidebar()
