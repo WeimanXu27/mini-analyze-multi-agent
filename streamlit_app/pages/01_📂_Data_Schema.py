@@ -70,7 +70,7 @@ with st.container():
     data_card = st.data_editor(
             initial_data_card,
             column_config=column_config,
-            use_container_width=True,
+            width='stretch',
             hide_index=True,
             key="column_info_editor"
         )
@@ -79,7 +79,7 @@ with st.container():
     st.session_state["data_card"] = data_card
     
     # Save button for edited columns
-    if st.button("💾 Save Column Information", type="primary", use_container_width=True):
+    if st.button("💾 Save Column Information", type="primary", width='stretch'):
         st.session_state["data_card"] = data_card
         st.success("✅ Column information saved! You can now use this in other pages.")
 

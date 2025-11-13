@@ -68,8 +68,6 @@ OPENAI_API_KEY=sk-...
 streamlit run streamlit_app/Home.py
 ```
 
-Streamlit will open a browser tab. Upload a CSV to unlock navigation links and chatbot insights. A sample dataset lives in `data/airbnb_df.csv` if you want to explore quickly.
-
 ---
 
 ## 🧭 Usage Flow
