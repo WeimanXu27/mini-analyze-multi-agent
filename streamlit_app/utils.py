@@ -638,3 +638,23 @@ def data_card(df: pd.DataFrame):
     data_card_df = pd.DataFrame(data_card)
     
     return data_card_df
+
+
+def ensure_data_card(session_state: dict[str, Any], df: pd.DataFrame) -> pd.DataFrame:
+    """
+    Ensure data_card exists in session_state, create if missing.
+    
+    This helper function provides a consistent way to access the data_card
+    across all pages. If the data_card doesn't exist, it will be auto-generated
+    using the data_card() function.
+    
+    Args:
+        session_state: Streamlit session_state dictionary
+        df: DataFrame to generate data_card from if it doesn't exist
+        
+    Returns:
+        DataFrame containing the data_card information
+    """
+    if "data_card" not in session_state:
+        session_state["data_card"] = data_card(df)
+    return session_state["data_card"]

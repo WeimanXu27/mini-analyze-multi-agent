@@ -3,6 +3,7 @@ import streamlit as st
 from dotenv import load_dotenv
 
 from langchain_openai import ChatOpenAI
+import utils
 
 load_dotenv()
 
@@ -14,11 +15,11 @@ def chatbot_sidebar():
         return
 
     df = st.session_state["dataset"]
-    data_card = st.session_state["data_card"]
+    data_card = utils.ensure_data_card(st.session_state, df)
 
     # Use the working model
     llm = ChatOpenAI(
-        model="gpt-5",
+        model="gpt-4.1-mini",
         api_key=os.getenv("OPENAI_API_KEY"),
         temperature=0
     )

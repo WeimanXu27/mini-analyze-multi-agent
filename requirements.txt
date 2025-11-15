@@ -21,6 +21,7 @@ python-dotenv>=1.0.0
 # LangChain / LLM integration
 langchain>=0.3.0
 langchain-openai>=0.2.0
+langchain-community>=0.3.0  # for SQLDatabase and SQLDatabaseToolkit
 pydantic>=2.4.0
 
 # Optional dependencies (for compatibility)
@@ -30,6 +31,7 @@ pyyaml>=6.0.0    # sometimes needed by langchain
 # Database connectors
 google-cloud-bigquery>=3.0.0  # for BigQuery connections
 snowflake-connector-python>=3.0.0  # for Snowflake connections
+snowflake-sqlalchemy>=1.4.0  # for Snowflake SQLAlchemy dialect
 gspread>=5.0.0  # for Google Sheets connections
 google-auth>=2.0.0  # for Google authentication
 psycopg2-binary>=2.9.0  # for PostgreSQL and Redshift connections

@@ -62,10 +62,7 @@ with st.container():
     }
 
     # Initialize data_card from session_state if it exists, otherwise create new one
-    if "data_card" in st.session_state:
-        initial_data_card = st.session_state["data_card"]
-    else:
-        initial_data_card = utils.data_card(df)
+    initial_data_card = utils.ensure_data_card(st.session_state, df)
 
     data_card = st.data_editor(
             initial_data_card,

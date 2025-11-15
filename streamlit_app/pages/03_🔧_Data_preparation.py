@@ -125,7 +125,7 @@ def render_drop_columns_section(prepared_df: pd.DataFrame) -> pd.DataFrame:
             f"The prepared dataset now has {updated_df.shape[1]} columns."
         )
         with st.expander("🆕 Updated Dataset Preview"):
-            st.dataframe(updated_df.head(), use_container_width=True)
+            st.dataframe(updated_df.head(), width='stretch')
         return updated_df
     except ModelingError as err:
         st.warning(f"⚠️ {err}")

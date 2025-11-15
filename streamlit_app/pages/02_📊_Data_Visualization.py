@@ -9,7 +9,7 @@ from scipy.stats import describe
 import streamlit as st
 
 from chatbot import chatbot_sidebar
-from utils import dataset_summary_caption
+from utils import dataset_summary_caption, ensure_data_card
 
 
 def _load_statsmodels_support() -> Tuple[bool, object, object]:
@@ -49,13 +49,10 @@ def render_page_setup() -> None:
 def render_data_card_and_preview(df: pd.DataFrame) -> Tuple[list[str], list[str]]:
     st.header("📋 Data Card & Preview")
 
-    if "data_card" in st.session_state:
-        st.subheader("📋 Column Information")
-        st.dataframe(st.session_state["data_card"], width="stretch", hide_index=True)
-    else:
-        st.info(
-            "ℹ️ No column information found. Please go to the Upload & Schema page to edit and save column information."
-        )
+    # Ensure data_card exists (auto-generate if needed)
+    data_card = ensure_data_card(st.session_state, df)
+    st.subheader("📋 Column Information")
+    st.dataframe(data_card, width="stretch", hide_index=True)
 
     st.subheader("👀 Data Preview")
     with st.container():
