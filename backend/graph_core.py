@@ -156,6 +156,7 @@ def run_simple_demo(user_message: str) -> str:
         "prep_advice": None,
         "model_outputs": None,
         "eval_summary": None,
+        "final_report": None,
         "needs_refinement": False,
         "user_context": None,
     }
@@ -168,3 +169,332 @@ def run_simple_demo(user_message: str) -> str:
         return message.content
     return "[No assistant response recorded]"
 
+
+def run_pipeline_on_dataframe(
+    df,
+    target: str | None = None,
+    task_type: str = "classification",
+    user_message: str | None = None,
+):
+    """
+    Convenience helper for Streamlit.
+
+    Inputs:
+      - df: pandas DataFrame already in memory
+      - target: name of the target column (or None if unknown)
+      - task_type: "classification" or "regression"
+      - user_message: high-level goal text
+
+    Returns:
+      - final_report: markdown string
+      - metrics: dict of numeric metrics (f1, auc, r2, etc.)
+      - model_outputs: full model_outputs dict from the state
+    """
+    if user_message is None:
+        if target:
+            user_message = f"I want to analyze '{target}' using this dataset."
+        else:
+            user_message = "I want to analyze this dataset."
+
+    # Build initial graph state
+    initial_state: GraphState = {
+        "messages": [HumanMessage(content=user_message)],
+        "stage": STAGE_BUSINESS_UNDERSTANDING,
+        "raw_dataset": df,
+        # Important: pass the real DataFrame so the modeling agent can train a model.
+        "prepared_dataset": df,
+        "data_profile": None,
+        "eda_insights": None,
+        "prep_advice": None,
+        "model_outputs": None,
+        "eval_summary": None,
+        "final_report": None,
+        "needs_refinement": False,
+        "user_context": {
+            "task_type": task_type,
+            "target": target,
+            "business_summary": user_message,
+        },
+    }
+
+    graph = get_graph()
+    result_state: GraphState = graph.invoke(initial_state)
+
+    final_report = (result_state.get("final_report") or "").strip()
+
+    model_outputs = result_state.get("model_outputs") or {}
+    metrics: dict[str, float] = {}
+
+    if isinstance(model_outputs, dict):
+        # 1) Prefer model_outputs["metrics"] as the canonical metrics dict.
+        inner = model_outputs.get("metrics")
+        if isinstance(inner, dict):
+            for k, v in inner.items():
+                if isinstance(v, (int, float)):
+                    metrics[k] = float(v)
+
+        # 2) Also collect any numeric fields at the top level (e.g., f1, auc, r2).
+        for k, v in model_outputs.items():
+            if isinstance(v, (int, float)) and k not in metrics:
+                metrics[k] = float(v)
+
+    return final_report, metrics, model_outputs
+
+
+def run_eda_summary_on_dataframe(
+    df,
+    user_message: str | None = None,
+):
+    """
+    Lightweight helper for the Streamlit Data Visualization page.
+
+    It runs the LangGraph workflow on the given DataFrame and returns the
+    EDA / visualization narrative produced by the data understanding and
+    data visualization agents.
+
+    Inputs:
+      - df: pandas DataFrame already in memory
+      - user_message: optional high-level goal such as
+        "Please help me understand and visualize this dataset."
+
+    Returns:
+      - eda_insights: markdown string combining EDA narrative and visualization plan
+      - data_profile: any structured profile stored in the graph state (may be None)
+    """
+    if user_message is None:
+        user_message = "Please help me understand and visualize this dataset."
+
+    initial_state: GraphState = {
+        "messages": [HumanMessage(content=user_message)],
+        "stage": STAGE_BUSINESS_UNDERSTANDING,
+        "raw_dataset": df,
+        # We do not require a prepared dataset for visualization-only use.
+        "prepared_dataset": None,
+        "data_profile": None,
+        "eda_insights": None,
+        "prep_advice": None,
+        "model_outputs": None,
+        "eval_summary": None,
+        "final_report": None,
+        "needs_refinement": False,
+        "user_context": {
+            "business_summary": user_message,
+        },
+    }
+
+    graph = get_graph()
+    result_state: GraphState = graph.invoke(initial_state)
+
+    eda_insights = (result_state.get("eda_insights") or "").strip()
+    data_profile = result_state.get("data_profile")
+
+    return eda_insights, data_profile
+
+
+def run_final_report_from_components(
+    df,
+    *,
+    user_message: str,
+    task_type: str,
+    target: str | None,
+    viz_summary: str | None,
+    modeling_summary: str | None,
+    evaluation_text: str | None,
+    best_model_name: str | None,
+    primary_metric_name: str | None,
+    primary_metric_value,
+) -> str:
+    """Build a GraphState from Streamlit components and call final_report_agent.
+
+    This is used by the Streamlit Report page so that the Final Report
+    reuses the same LangGraph agent logic while respecting the model that
+    was actually trained on the Modeling page.
+    """
+
+    # Normalize task type
+    task_type = (task_type or "classification").lower()
+
+    initial_state: GraphState = {
+        "messages": [HumanMessage(content=user_message)],
+        "stage": STAGE_FINAL_REPORT,
+        "raw_dataset": df,
+        "prepared_dataset": df,
+        "data_profile": None,
+        "eda_insights": viz_summary,
+        "prep_advice": None,
+        "model_outputs": {
+            "best_model_name": best_model_name,
+            "problem_type": task_type,
+            "primary_metric_name": primary_metric_name,
+            "primary_metric_value": primary_metric_value,
+            "modeling_result_summary": modeling_summary,
+        },
+        "eval_summary": evaluation_text,
+        "final_report": None,
+        "needs_refinement": False,
+        "user_context": {
+            "task_type": task_type,
+            "target": target,
+            "business_summary": user_message,
+        },
+    }
+
+    new_state = agents.final_report_agent(initial_state)
+    return (new_state.get("final_report") or "").strip()
+
+
+def run_demo_with_csv(
+    csv_path: str,
+    target: str,
+    task_type: str = "classification",
+    user_message: str | None = None,
+) -> str:
+    """
+    Convenience helper to run the full MiniAnalyze pipeline on a local CSV file.
+
+    This is only for backend testing before wiring up Streamlit.
+
+    Args:
+        csv_path: Path to a CSV file readable by pandas.
+        target: Name of the target column in the CSV.
+        task_type: "classification" or "regression".
+        user_message: Optional natural-language request describing the analysis.
+    """
+    # Local import so pandas stays an optional dependency.
+    try:
+        import pandas as pd  # type: ignore
+    except Exception as exc:
+        raise RuntimeError(
+            "pandas is required for run_demo_with_csv, but it could not be imported."
+        ) from exc
+
+    # 1. Load the CSV into a DataFrame
+    df = pd.read_csv(csv_path)
+
+    if target not in df.columns:
+        raise ValueError(
+            f"Target column '{target}' not found in CSV columns: {list(df.columns)}"
+        )
+
+    # 2. Default user message if none is provided
+    if user_message is None:
+        user_message = f"I want to analyze '{target}' using this dataset."
+
+    # 3. Build initial GraphState, very类似 run_simple_demo，
+    #    但把 raw_dataset / prepared_dataset 换成真实的 DataFrame
+    initial_state: GraphState = {
+        "messages": [HumanMessage(content=user_message)],
+        "stage": STAGE_BUSINESS_UNDERSTANDING,
+        "raw_dataset": df,
+        "prepared_dataset": df,
+        "data_profile": None,
+        "eda_insights": None,
+        "prep_advice": None,
+        "model_outputs": None,
+        "eval_summary": None,
+        "final_report": None,
+        "needs_refinement": False,
+        "user_context": {
+            "target": target,
+            "task_type": task_type,
+            "source": "csv_demo",
+        },
+    }
+
+    # 4. Run the graph
+    graph = get_graph()
+    result_state: GraphState = graph.invoke(initial_state)
+
+    # 5. Same as run_simple_demo: return the last assistant message
+    for message in reversed(result_state["messages"]):
+        if isinstance(message, (SystemMessage, HumanMessage)):
+            continue
+        return message.content
+
+    return "[No assistant response recorded]"
+
+
+def run_demo_with_dataframe(df, target: str, task_type: str = "classification", dataset_name: str = "uploaded.csv") -> str:
+    """
+    Run the MiniAnalyze pipeline using an in-memory pandas DataFrame.
+    Returns the final report markdown string.
+    """
+    import tempfile
+    import os
+
+    # 1. 把 DataFrame 暂存为一个临时 csv 文件
+    with tempfile.NamedTemporaryFile(suffix=".csv", delete=False, mode="w", newline="", encoding="utf-8") as tmp:
+        df.to_csv(tmp.name, index=False)
+        tmp_path = tmp.name
+
+    try:
+        # 2. 调用现成的 run_demo_with_csv
+        return run_demo_with_csv(csv_path=tmp_path, target=target, task_type=task_type)
+    finally:
+        # 3. 清理临时文件（如果你愿意可以保留调试用，就别删）
+        try:
+            os.remove(tmp_path)
+        except OSError:
+            pass
+
+
+def run_demo_with_mock_classification() -> str:
+    """
+    Test helper that runs the full pipeline on a synthetic classification dataset.
+
+    This does NOT require Streamlit or a real CSV upload. It just creates
+    a small pandas DataFrame in memory, sets the target column, and then
+    invokes the LangGraph workflow.
+    """
+    try:
+        import pandas as pd  # type: ignore
+        from sklearn.datasets import make_classification  # type: ignore
+    except Exception:
+        return "[run_demo_with_mock_classification] pandas or scikit-learn not installed."
+
+    # 1) Create a synthetic binary classification dataset
+    X, y = make_classification(
+        n_samples=300,
+        n_features=8,
+        n_informative=5,
+        n_redundant=0,
+        random_state=42,
+    )
+    feature_names = [f"feat_{i}" for i in range(X.shape[1])]
+    df = pd.DataFrame(X, columns=feature_names)
+    df["target"] = y  # target column
+
+    # 2) Build initial state with dataset + context
+    initial_state: GraphState = {
+        "messages": [
+            HumanMessage(content="Demo: predict readmission risk from patient features.")
+        ],
+        "stage": STAGE_BUSINESS_UNDERSTANDING,
+        "raw_dataset": df,
+        "prepared_dataset": df,  # for now we treat raw == prepared
+        "data_profile": None,
+        "eda_insights": None,
+        "prep_advice": None,
+        "model_outputs": None,
+        "eval_summary": None,
+        "final_report": None,
+        "needs_refinement": False,
+        "user_context": {
+            "business_summary": (
+                "We want to build a classification model that predicts whether "
+                "a patient will be readmitted."
+            ),
+            "task_type": "classification",
+            "target": "target",
+        },
+    }
+
+    graph = get_graph()
+    result_state: GraphState = graph.invoke(initial_state)
+
+    # 3) Return the last assistant message as a quick view
+    for message in reversed(result_state["messages"]):
+        if isinstance(message, (SystemMessage, HumanMessage)):
+            continue
+        return message.content
+    return "[No assistant response recorded]"

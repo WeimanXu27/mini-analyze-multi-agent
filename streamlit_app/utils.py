@@ -441,6 +441,94 @@ def train_supervised_model(
     return problem_type, results
 
 
+def recommend_model_from_dataset(
+    df: pd.DataFrame,
+    target_col: Optional[str],
+) -> Tuple[Optional[str], Optional[str]]:
+    """
+    Recommend a modeling algorithm based on the overall dataset and target column.
+
+    Args:
+        df: Full DataFrame currently used for modeling (prepared or original).
+        target_col: Name of the target column, or None if not selected.
+
+    Returns:
+        (problem_type_hint, recommended_model)
+        problem_type_hint in {"classification", "regression", "unsupervised", None}
+        recommended_model in {
+            "Linear Regression",
+            "Logistic Regression",
+            "Random Forest",
+            "SVM",
+            "K-means Clustering",
+            None
+        }
+    """
+    # No target → unsupervised case
+    if target_col is None or target_col not in df.columns:
+        numeric_cols = df.select_dtypes(include="number")
+        if numeric_cols.shape[1] >= 2 and len(df) >= 20:
+            return "unsupervised", "K-means Clustering"
+        return "unsupervised", None
+
+    target = df[target_col]
+    n_rows = len(df)
+    n_features = df.drop(columns=[target_col]).shape[1]
+
+    # Decide problem type: classification vs regression
+    is_numeric = pd.api.types.is_numeric_dtype(target)
+    n_unique = target.nunique(dropna=True)
+
+    if (not is_numeric) or (is_numeric and n_unique <= 10):
+        problem_type = "classification"
+    else:
+        problem_type = "regression"
+
+    # -----------------------------
+    # Classification recommendations
+    # -----------------------------
+    if problem_type == "classification":
+        # Small sample & low dimension → Logistic Regression (simple & interpretable)
+        if n_rows < 500 and n_features <= 15:
+            return problem_type, "Logistic Regression"
+
+        # Very high-dimensional feature space → SVM
+        if n_features > 30:
+            return problem_type, "SVM"
+
+        # Default robust choice → Random Forest
+        return problem_type, "Random Forest"
+
+    # -------------------------
+    # Regression recommendations
+    # -------------------------
+    if problem_type == "regression":
+        # Small sample & low dimension → Linear Regression
+        if n_rows < 500 and n_features <= 10:
+            return problem_type, "Linear Regression"
+
+        # Try to detect "almost linear": high correlation with some features
+        try:
+            corr = df.corr(numeric_only=True)
+            if target_col in corr.columns:
+                target_corr = corr[target_col].drop(labels=[target_col], errors="ignore")
+                if not target_corr.empty and target_corr.abs().max() >= 0.7:
+                    return problem_type, "Linear Regression"
+        except Exception:
+            # If correlation fails for any reason, just ignore and move on
+            pass
+
+        # Large dataset → Random Forest
+        if n_rows >= 1000:
+            return problem_type, "Random Forest"
+
+        # Otherwise → SVM regression
+        return problem_type, "SVM"
+
+    # Fallback
+    return None, None
+
+
 # ---------------------------------------------------------------------------
 # Data preparation helpers
 # ---------------------------------------------------------------------------

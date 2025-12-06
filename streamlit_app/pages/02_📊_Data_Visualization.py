@@ -7,9 +7,34 @@ import pandas as pd
 import seaborn as sns
 from scipy.stats import describe
 import streamlit as st
+import io
+import base64
 
 from chatbot import chatbot_sidebar
 from utils import dataset_summary_caption, ensure_data_card
+from backend.graph_core import run_eda_summary_on_dataframe
+
+def _save_figure_to_viz_images(fig, title: str) -> None:
+    """
+    Convert a Matplotlib figure to a base64 data URI and store it
+    in st.session_state['viz_images'] so the Report page can reuse
+    the exact same charts.
+    """
+    if "viz_images" not in st.session_state:
+        st.session_state["viz_images"] = []
+
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png", bbox_inches="tight")
+    buf.seek(0)
+    encoded = base64.b64encode(buf.getvalue()).decode("ascii")
+    data_uri = f"data:image/png;base64,{encoded}"
+
+    st.session_state["viz_images"].append(
+        {
+            "title": title,
+            "data_uri": data_uri,
+        }
+    )
 
 
 def _load_statsmodels_support() -> Tuple[bool, object, object]:
@@ -88,10 +113,18 @@ def render_descriptive_stats(df: pd.DataFrame, numeric_cols: Iterable[str]) -> p
 
 
 def render_histograms_and_boxplots(df: pd.DataFrame, numeric_cols: Iterable[str]) -> None:
+    """
+    For each numeric column, show a histogram and a boxplot in the UI,
+    and save the figures into st.session_state['viz_images'] so that
+    the Report page can embed the same charts.
+    """
+    numeric_cols = list(numeric_cols)
+
     for col_name in numeric_cols:
         st.markdown(f"**{col_name}**")
         col1, col2 = st.columns(2)
 
+        # Histogram
         with col1:
             try:
                 fig, ax = plt.subplots(figsize=(6, 4))
@@ -99,10 +132,15 @@ def render_histograms_and_boxplots(df: pd.DataFrame, numeric_cols: Iterable[str]
                 ax.set_title(f"Histogram: {col_name}", fontsize=10)
                 plt.tight_layout()
                 st.pyplot(fig)
+
+                # Save for report
+                _save_figure_to_viz_images(fig, f"Histogram of {col_name}")
+
                 plt.close(fig)
             except Exception as err:
                 st.error(f"Error plotting histogram for {col_name}: {err}")
 
+        # Boxplot
         with col2:
             try:
                 fig, ax = plt.subplots(figsize=(6, 4))
@@ -111,6 +149,10 @@ def render_histograms_and_boxplots(df: pd.DataFrame, numeric_cols: Iterable[str]
                 ax.set_ylabel("")
                 plt.tight_layout()
                 st.pyplot(fig)
+
+                # Save for report
+                _save_figure_to_viz_images(fig, f"Box plot of {col_name}")
+
                 plt.close(fig)
             except Exception as err:
                 st.error(f"Error plotting boxplot for {col_name}: {err}")
@@ -127,6 +169,7 @@ def render_correlation_analysis(df: pd.DataFrame, numeric_cols: Iterable[str]) -
     try:
         corr = df[numeric_cols].corr(numeric_only=True)
         st.session_state["correlation_matrix"] = corr
+
         fig, ax = plt.subplots(figsize=(10, 8))
         sns.heatmap(
             corr,
@@ -141,6 +184,10 @@ def render_correlation_analysis(df: pd.DataFrame, numeric_cols: Iterable[str]) -
         ax.set_title("Correlation Matrix", fontsize=14, fontweight="bold")
         plt.tight_layout()
         st.pyplot(fig)
+
+        # Save for report
+        _save_figure_to_viz_images(fig, "Correlation matrix (numeric features)")
+
         plt.close(fig)
     except Exception as err:
         st.error(f"Error generating correlation heatmap: {err}")
@@ -193,6 +240,10 @@ def render_numeric_analysis(df: pd.DataFrame, numeric_cols: Iterable[str]) -> No
     if not numeric_cols:
         return
 
+    # Reset stored visualization images each time we render numeric analysis.
+    # Categorical plots and correlation heatmap will append to this list.
+    st.session_state["viz_images"] = []
+
     st.header("📊 Numeric Columns Analysis")
     st.markdown("##### 📊 Descriptive Statistics")
     render_descriptive_stats(df, numeric_cols)
@@ -207,6 +258,10 @@ def render_numeric_analysis(df: pd.DataFrame, numeric_cols: Iterable[str]) -> No
 
 
 def render_categorical_analysis(df: pd.DataFrame, categorical_cols: Iterable[str]) -> None:
+    """
+    Render bar charts for categorical columns and save them into
+    st.session_state['viz_images'] for the Report page.
+    """
     categorical_cols = list(categorical_cols)
     if not categorical_cols:
         return
@@ -217,20 +272,23 @@ def render_categorical_analysis(df: pd.DataFrame, categorical_cols: Iterable[str
     cols_per_row = min(3, len(categorical_cols))
     for idx in range(0, len(categorical_cols), cols_per_row):
         row_cols = st.columns(cols_per_row)
-        for column_idx, col_name in enumerate(categorical_cols[idx : idx + cols_per_row]):
+        for column_idx, col_name in enumerate(categorical_cols[idx: idx + cols_per_row]):
             with row_cols[column_idx]:
                 try:
                     unique_count = df[col_name].nunique()
                     if unique_count > 20:
-                        st.info(f"{col_name}: Too many unique values ({unique_count})")
+                        st.caption(
+                            f"Skipping bar chart for '{col_name}' because it has "
+                            f"{unique_count} unique categories (too many to display cleanly)."
+                        )
                         continue
 
+                    value_counts = df[col_name].value_counts(dropna=False).reset_index()
+                    value_counts.columns = ["category", "count"]
+
                     fig, ax = plt.subplots(figsize=(6, 4))
-                    value_counts = df[col_name].value_counts().head(10)
-                    value_counts_df = value_counts.reset_index()
-                    value_counts_df.columns = ["category", "count"]
                     sns.barplot(
-                        data=value_counts_df,
+                        data=value_counts,
                         x="count",
                         y="category",
                         hue="category",
@@ -243,28 +301,153 @@ def render_categorical_analysis(df: pd.DataFrame, categorical_cols: Iterable[str
                     ax.set_ylabel("")
                     plt.tight_layout()
                     st.pyplot(fig)
+
+                    # Save for report
+                    _save_figure_to_viz_images(fig, f"Bar chart of {col_name}")
+
                     plt.close(fig)
                 except Exception as err:
                     st.error(f"Error plotting {col_name}: {err}")
 
 
-def render_agent_summary_section() -> None:
+def render_agent_summary_section(
+    df: pd.DataFrame,
+    numeric_cols: Iterable[str],
+    categorical_cols: Iterable[str],
+) -> None:
+    """
+    Agent Summary section backed by the LangGraph EDA / visualization agent.
+
+    - Uses backend.graph_core.run_eda_summary_on_dataframe to generate a narrative.
+    - Falls back to a simple rule-based summary if the agent fails.
+    - Allows the user to further edit the generated text.
+    """
     st.subheader("🤖 Agent Summary Report")
 
-    default_text = "call agent to generate summary report"  # TODO
-    st.session_state.setdefault("agent_viz_report", default_text)
+    # Default helper text for first-time users
+    default_text = (
+        "Click **Generate Agent Summary Report** to let the agent summarize "
+        "key patterns in the dataset (distributions, correlations, and "
+        "categorical patterns). You can then edit the text below."
+    )
 
-    if st.button("Generate Agent Summary Report"):
+    # 1) Core text stored here: this is the "truth" the app uses.
+    if "agent_viz_report" not in st.session_state:
         st.session_state["agent_viz_report"] = default_text
 
-    report_text = st.text_area(
-        "Agent's analysis and recommendations will appear here:",
-        value=st.session_state["agent_viz_report"],
+    # 2) Widget value is stored separately, so editing will not conflict
+    #    with manual session_state assignments.
+    if "agent_viz_report_input" not in st.session_state:
+        st.session_state["agent_viz_report_input"] = st.session_state["agent_viz_report"]
+
+    # Helper: keep agent_viz_report in sync when user edits the text area
+    def _sync_agent_viz_report() -> None:
+        st.session_state["agent_viz_report"] = st.session_state.get(
+            "agent_viz_report_input",
+            st.session_state.get("agent_viz_report", default_text),
+        )
+
+    # Helper: simple rule-based fallback summary (no LLM required)
+    def _build_fallback_summary() -> str:
+        lines: list[str] = []
+        lines.append(
+            f"The dataset contains {df.shape[0]:,} rows and {df.shape[1]} columns."
+        )
+        lines.append(
+            f"There are {len(list(numeric_cols))} numeric columns and "
+            f"{len(list(categorical_cols))} categorical columns."
+        )
+
+        # Correlation highlight if available
+        corr = st.session_state.get("correlation_matrix")
+        if corr is not None and not corr.empty:
+            try:
+                corr_abs = corr.abs()
+                # remove self-correlation by setting diagonal to 0
+                for c in corr_abs.columns:
+                    corr_abs.loc[c, c] = 0.0
+                stacked = corr_abs.unstack().sort_values(ascending=False)
+                stacked = stacked[stacked > 0]
+                if not stacked.empty:
+                    (col_a, col_b), max_val = stacked.index[0], stacked.iloc[0]
+                    lines.append(
+                        f"The strongest linear relationship appears between "
+                        f"`{col_a}` and `{col_b}` (|correlation| ≈ {max_val:.2f})."
+                    )
+            except Exception:
+                # If anything goes wrong, just skip correlation commentary
+                pass
+
+        lines.append(
+            "Overall, consider focusing on variables with strong correlations "
+            "to the target or to each other, and review categorical features "
+            "with highly imbalanced distributions."
+        )
+        return "\n\n".join(lines)
+
+    # -----------------------------
+    # Generate / refresh via agent
+    # -----------------------------
+    col1, col2 = st.columns([1, 3])
+
+    with col1:
+        if st.button("Generate Agent Summary Report", type="primary"):
+            user_goal = (
+                st.session_state.get("agentic_goal_text")
+                or st.session_state.get("business_goal")
+                or "Please summarize the main distribution patterns and correlations in this dataset."
+            )
+
+            try:
+                with st.spinner("Creating summary report..."):
+                    eda_insights, data_profile = run_eda_summary_on_dataframe(
+                        df,
+                        user_message=user_goal,
+                    )
+
+                if eda_insights:
+                    # Update both the core text and the widget's text
+                    st.session_state["agent_viz_report"] = eda_insights
+                    st.session_state["agent_viz_report_input"] = eda_insights
+                else:
+                    # No narrative returned → fall back to rule-based summary
+                    fallback = _build_fallback_summary()
+                    st.session_state["agent_viz_report"] = fallback
+                    st.session_state["agent_viz_report_input"] = fallback
+
+                # Optionally cache the structured profile for other pages
+                if data_profile is not None:
+                    st.session_state["agent_data_profile"] = data_profile
+
+            except Exception as err:
+                # If LangGraph fails for any reason, degrade gracefully
+                st.warning(
+                    "The visualization agent could not generate a summary. "
+                    "A simple rule-based summary has been provided instead."
+                )
+                fallback = _build_fallback_summary() + f"\n\n(Agent error: {err})"
+                st.session_state["agent_viz_report"] = fallback
+                st.session_state["agent_viz_report_input"] = fallback
+
+    with col2:
+        st.caption(
+            "You can regenerate the agent summary at any time. "
+            "The text is fully editable and will be saved in the report."
+        )
+
+    # -----------------------------
+    # Editable text area
+    # -----------------------------
+    st.text_area(
+        "Agent's analysis and recommendations:",
+        key="agent_viz_report_input",   # 👈 不再传 value=，只靠 session_state
         height=500,
-        key="agent_report_text",
-        help="This section will contain the AI agent's summary of the visualizations and recommendations.",
+        help=(
+            "This section contains the AI agent's summary of the visualizations "
+            "and recommendations. You can edit it freely."
+        ),
+        on_change=_sync_agent_viz_report,
     )
-    st.session_state["agent_viz_report"] = report_text
 
 
 def main() -> None:
@@ -285,7 +468,7 @@ def main() -> None:
     render_categorical_analysis(df, categorical_cols)
     st.divider()
 
-    render_agent_summary_section()
+    render_agent_summary_section(df, numeric_cols, categorical_cols)
 
 
 if __name__ == "__main__":

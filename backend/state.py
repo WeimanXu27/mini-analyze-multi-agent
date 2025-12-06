@@ -38,6 +38,7 @@ class GraphState(TypedDict):
     - ``prep_advice`` captures feature engineering / cleaning recommendations aligned with Data Preparation.
     - ``model_outputs`` stores lightweight representations of trained models, metrics, or cached plots.
     - ``eval_summary`` communicates post-model diagnostics and drives ``needs_refinement`` decisions.
+    - ``final_report`` captures the markdown that the Streamlit Report page can render.
     """
 
     messages: List[BaseMessage]
@@ -50,6 +51,7 @@ class GraphState(TypedDict):
     prep_advice: Optional[Any]
     model_outputs: Optional[Any]
     eval_summary: Optional[Any]
+    final_report: Optional[Any]
 
     needs_refinement: bool
     user_context: Optional[dict]
