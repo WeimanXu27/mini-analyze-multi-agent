@@ -1,4 +1,5 @@
 from numbers import Number
+from typing import Any
 
 import pandas as pd
 import streamlit as st
@@ -10,6 +11,7 @@ from backend.agents import (
 )
 from utils import (
     ModelingError,
+    ensure_prepared_dataset,
     prepare_model_inputs,
     run_kmeans_model,
     train_supervised_model,
@@ -392,3 +394,157 @@ def display_model_results(
         st.markdown(modeling_ai_evaluation)
 
 
+def main() -> None:
+    st.session_state["page_name"] = "Modeling and Evaluation"
+    st.title("🤖 Modeling and Evaluation")
+
+    if "dataset" not in st.session_state:
+        st.warning("⚠️ Please upload a dataset first in the Upload & Schema page.")
+        st.stop()
+
+    source_df = st.session_state["dataset"]
+    dataset_signature = st.session_state.get("uploaded_filename", "session_dataset")
+    prepared_df = ensure_prepared_dataset(st.session_state, source_df, dataset_signature)
+
+    st.markdown("### Dataset Overview")
+    st.caption(f"Shape: {prepared_df.shape[0]} rows × {prepared_df.shape[1]} columns")
+    with st.expander("📄 Preview Dataset", expanded=False):
+        st.dataframe(prepared_df.head(20), use_container_width=True)
+
+    st.divider()
+
+    # Target column selection
+    st.markdown("### Step 1: Select Target Column (Optional)")
+    st.write(
+        "Choose a target column for supervised learning, or leave as 'None' for unsupervised clustering."
+    )
+
+    all_cols = list(prepared_df.columns)
+    target_options = ["None"] + all_cols
+    current_target = st.session_state.get("modeling_target_col", "None")
+
+    try:
+        current_index = target_options.index(current_target) if current_target in target_options else 0
+    except ValueError:
+        current_index = 0
+
+    selected_target = st.selectbox(
+        "Target Column",
+        options=target_options,
+        index=current_index,
+        key="modeling_target_select",
+        help="Select the column you want to predict, or 'None' for clustering",
+    )
+
+    target_col = None if selected_target == "None" else selected_target
+    st.session_state["modeling_target_col"] = selected_target
+
+    st.divider()
+
+    # Model recommendation
+    st.markdown("### Step 2: Model Recommendation")
+    problem_type_hint, recommended_model = recommend_model_from_dataset(prepared_df, target_col)
+
+    if recommended_model:
+        st.info(
+            f"💡 **Recommended Model:** `{recommended_model}` "
+            f"(Problem type: {problem_type_hint or 'unknown'})"
+        )
+    else:
+        st.warning("⚠️ No model recommendation available for this dataset configuration.")
+
+    st.divider()
+
+    # Model selection
+    st.markdown("### Step 3: Select and Run Model")
+
+    if target_col is None:
+        # Unsupervised models
+        model_options = ["K-means Clustering"]
+        default_model = "K-means Clustering"
+    else:
+        # Supervised models
+        model_options = [
+            "Logistic Regression",
+            "Linear Regression",
+            "Random Forest",
+            "SVM",
+        ]
+        default_model = recommended_model if recommended_model and recommended_model != "K-means Clustering" else model_options[0]
+
+    selected_model = st.selectbox(
+        "Model Algorithm",
+        options=model_options,
+        index=model_options.index(default_model) if default_model in model_options else 0,
+        key="modeling_algorithm_select",
+    )
+
+    # Additional parameters for K-means
+    n_clusters = 3
+    if selected_model == "K-means Clustering":
+        n_clusters = st.number_input(
+            "Number of Clusters",
+            min_value=2,
+            max_value=min(20, len(prepared_df)),
+            value=3,
+            step=1,
+            key="kmeans_n_clusters",
+        )
+
+    # Run model button
+    run_model = st.button("🚀 Train Model", type="primary", use_container_width=True)
+
+    if run_model:
+        try:
+            with st.spinner("Training model... This may take a moment."):
+                if selected_model == "K-means Clustering":
+                    # Unsupervised: K-means
+                    X_encoded, _ = prepare_model_inputs(prepared_df, target_col, needs_target=False)
+                    results, problem_type = run_kmeans_model(X_encoded, n_clusters)
+                else:
+                    # Supervised models
+                    X_encoded, y_series = prepare_model_inputs(prepared_df, target_col, needs_target=True)
+                    problem_type, results = train_supervised_model(selected_model, X_encoded, y_series)
+
+                # Get data summary for context
+                data_summary = (
+                    f"Dataset: {prepared_df.shape[0]} rows, {prepared_df.shape[1]} columns. "
+                    f"Target: {target_col if target_col else 'None (clustering)'}."
+                )
+
+                # Display results
+                display_model_results(results, problem_type, data_summary=data_summary)
+
+                st.success("✅ Model training completed!")
+
+        except ModelingError as e:
+            st.error(f"❌ Modeling Error: {str(e)}")
+            # Try to get LLM explanation
+            try:
+                error_explanation = explain_modeling_error_with_llm(str(e), prepared_df, target_col)
+                if error_explanation:
+                    st.info(f"💡 **AI Explanation:** {error_explanation}")
+            except Exception:
+                pass  # If LLM explanation fails, just show the error
+
+        except Exception as e:
+            st.error(f"❌ Unexpected error: {str(e)}")
+            import traceback
+            st.code(traceback.format_exc())
+
+    # Show previous results if available
+    if "best_model_name" in st.session_state and not run_model:
+        st.divider()
+        st.markdown("### Previous Model Results")
+        if "modeling_result_summary" in st.session_state:
+            st.markdown(st.session_state["modeling_result_summary"])
+        if "modeling_ai_evaluation" in st.session_state and st.session_state["modeling_ai_evaluation"]:
+            st.markdown("---")
+            st.markdown("### 🤖 AI Evaluation of This Model")
+            st.markdown(st.session_state["modeling_ai_evaluation"])
+
+
+if __name__ == "__main__":
+    main()
+
+chatbot_sidebar()

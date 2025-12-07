@@ -8,7 +8,19 @@ from typing import Any, Optional
 
 from dotenv import find_dotenv, load_dotenv
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
-from langchain_openai import ChatOpenAI
+from langchain_core.language_models import BaseChatModel
+
+# Try to import LLM factory
+try:
+    from streamlit_app.llm_factory import create_llm
+except ImportError:
+    try:
+        from llm_factory import create_llm
+    except ImportError:
+        # Fallback to ChatOpenAI if factory not available
+        from langchain_openai import ChatOpenAI
+        def create_llm(provider=None, model_name=None, temperature=0, from_session_state=None):
+            return ChatOpenAI(model=model_name or DEFAULT_MODEL_NAME, temperature=temperature)
 
 from .state import (
     GraphState,
@@ -36,17 +48,33 @@ PROJECT_CONTEXT = (
 def _build_llm(
     model_name: Optional[str] = None,
     temperature: Optional[float] = None,
-) -> ChatOpenAI:
+) -> BaseChatModel:
     """
-    Small helper to build a ChatOpenAI client using our default model
-    and temperature, unless explicitly overridden.
+    Small helper to build an LLM client using the LLM factory.
+    
+    Tries to get provider/model from Streamlit session state if available,
+    otherwise uses defaults or provided parameters.
 
-    It assumes the OPENAI_API_KEY (or compatible) environment variable
-    is available in the .env file or OS environment.
+    It assumes the appropriate API key is available in environment variables
+    or Streamlit session state.
     """
-    return ChatOpenAI(
-        model=model_name or DEFAULT_MODEL_NAME,
-        temperature=DEFAULT_TEMPERATURE if temperature is None else temperature,
+    temp = DEFAULT_TEMPERATURE if temperature is None else temperature
+    
+    # Try to access Streamlit session state if available
+    session_state = None
+    try:
+        import streamlit as st
+        if hasattr(st, 'session_state'):
+            session_state = st.session_state
+    except (ImportError, RuntimeError):
+        # Not in Streamlit context, use defaults
+        pass
+    
+    # Use factory with session state (if available) or defaults
+    return create_llm(
+        model_name=model_name,
+        temperature=temp,
+        from_session_state=session_state,
     )
 
 
@@ -222,7 +250,7 @@ def _call_llm(role_prompt: str, state: GraphState, stage_override: Optional[str]
         SystemMessage(content=system_prompt),
         *state["messages"][-8:],
     ]
-    llm = ChatOpenAI(model=DEFAULT_MODEL_NAME, temperature=DEFAULT_TEMPERATURE)
+    llm = _build_llm()
     try:
         response = llm.invoke(conversation)
     except Exception as exc:  # pragma: no cover - defensive guard for local testing
@@ -1125,7 +1153,7 @@ def explain_modeling_error_with_llm(
     ]
 
     try:
-        llm = ChatOpenAI(model=DEFAULT_MODEL_NAME, temperature=0.2)
+        llm = _build_llm(temperature=0.2)
         response = llm.invoke(conversation)
         return response.content.strip()
     except Exception:

@@ -11,6 +11,7 @@ from ui_components import (
     render_bigquery_tab,
     render_csv_upload_tab,
     render_googlesheets_tab,
+    render_llm_selector_sidebar,
     render_sql_database_tab,
     store_dataset,
 )
@@ -276,3 +277,6 @@ st.page_link("pages/02_📊_Data_Visualization.py", label="Step2: Data Visualiza
 st.page_link("pages/03_🔧_Data_preparation.py", label="Step3: Data Preparation", icon="🔧")
 st.page_link("pages/04_🤖_Modeling_and_Evaluation.py", label="Step4: Modeling & Evaluation", icon="🤖")
 st.page_link("pages/05_📑_Report.py", label="Step5: Export Report", icon="📑")
+
+# LLM Selector in Sidebar (appears at bottom of sidebar on all pages)
+render_llm_selector_sidebar()

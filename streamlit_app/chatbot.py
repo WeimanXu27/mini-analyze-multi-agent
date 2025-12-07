@@ -2,8 +2,20 @@ import os
 import streamlit as st
 from dotenv import load_dotenv
 
-from langchain_openai import ChatOpenAI
+# Try to import LLM factory
+try:
+    from llm_factory import create_llm
+except ImportError:
+    try:
+        from streamlit_app.llm_factory import create_llm
+    except ImportError:
+        # Fallback to ChatOpenAI if factory not available
+        from langchain_openai import ChatOpenAI
+        def create_llm(provider=None, model_name=None, temperature=0, api_key=None):
+            return ChatOpenAI(model=model_name or "gpt-4o", temperature=temperature, api_key=api_key or os.getenv("OPENAI_API_KEY"))
+
 import utils
+from ui_components import render_llm_selector_sidebar
 
 load_dotenv()
 
@@ -17,12 +29,12 @@ def chatbot_sidebar():
     df = st.session_state["dataset"]
     data_card = utils.ensure_data_card(st.session_state, df)
 
-    # Use the working model
-    llm = ChatOpenAI(
-        model="gpt-4.1-mini",
-        api_key=os.getenv("OPENAI_API_KEY"),
-        temperature=0
-    )
+    # Use LLM from factory (based on user selection)
+    try:
+        llm = create_llm(temperature=0, from_session_state=st.session_state)
+    except Exception as e:
+        st.sidebar.error(f"⚠️ Error creating LLM: {e}")
+        return
 
     user_input = st.sidebar.text_area("💬 Ask me about your dataset:")
     if user_input:
@@ -46,13 +58,33 @@ def chatbot_sidebar():
 
         except Exception as e:
             st.sidebar.error(f"⚠️ Error: {e}")
+    
+    # Add LLM selector at the bottom of sidebar
+    render_llm_selector_sidebar()
 
-def ds_agent(prompt):
-    llm = ChatOpenAI(
-        model="gpt-5",
-        api_key=os.getenv("OPENAI_API_KEY"),
-        temperature=0
-    )
-
-    response = llm.invoke(prompt)
-    return response.content.strip()
+def ds_agent(prompt, session_state=None):
+    """
+    Data science agent that uses the selected LLM from the factory.
+    
+    Args:
+        prompt: The prompt to send to the LLM
+        session_state: Optional session state dict (e.g., st.session_state) to read LLM selection
+        
+    Returns:
+        Response content as string
+    """
+    try:
+        # Try to get session state from streamlit if not provided
+        if session_state is None:
+            try:
+                import streamlit as st
+                session_state = st.session_state
+            except (ImportError, RuntimeError):
+                # Not in Streamlit context, use defaults
+                session_state = None
+        
+        llm = create_llm(temperature=0, from_session_state=session_state)
+        response = llm.invoke(prompt)
+        return response.content.strip()
+    except Exception as e:
+        return f"Error: {str(e)}"
