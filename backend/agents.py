@@ -359,56 +359,228 @@ def data_preparation_agent(state: GraphState) -> GraphState:
 
 def data_visualization_agent(state: GraphState) -> GraphState:
     """
-    Recommend descriptive charts and the story they should tell on the Streamlit EDA page.
+    EDA & Visualization specialist.
 
-    This upgraded version is *dataset-aware*:
-    - It tries to infer a rough domain (healthcare, finance, education, retail, etc.) from the
-      column names and example values that appear in the graph state.
-    - It always references the *actual column names* instead of generic words like
-      "sales", "revenue", "customers" unless those terms truly appear in the data.
-    - If the domain is unclear, it uses neutral wording such as "records", "entities",
-      or "observations" rather than guessing.
+    This agent:
+      * Interprets histograms, boxplots, correlation heatmaps, bar charts, and VIF tables.
+      * Infers the likely target column and relates features to that target when possible.
+      * Produces a concise, decision-focused markdown summary with clear sections.
+      * Emits a structured JSON block with key EDA findings, which is stored back into
+        `state["data_profile"]["eda_structured"]` for downstream agents (e.g., modeling).
+
+    The JSON summary includes:
+      - likely_primary_target: str | null
+      - target_candidates: list[str]
+      - high_risk_features: list[str]
+      - skewed_numeric_features: list[str]
+      - high_vif_features: list[str]
+      - categorical_imbalance_features: list[str]
+      - notes: list[str]
     """
-    role_prompt = (
-        "You are the Data Visualization specialist for the Mini-Analyze project. "
-        "You cannot render charts inside this backend, but you can see metadata about the user's dataset "
-        "(column names, inferred types, and possibly example values).\n\n"
-        "Your job is to design a practical EDA / visualization plan that the Streamlit app can follow.\n\n"
-        "CRITICAL RULES:\n"
-        "- Always ground your narrative in the *actual* column names and types you see.\n"
-        "- First, infer a likely real-world domain (e.g., healthcare, finance, education, retail, transportation) "
-        "from the column names and values IF it is obvious. If it is not obvious, stay domain-neutral and talk about "
-        "'records', 'entities', or 'observations' instead of guessing.\n"
-        "- Never mention business concepts like 'sales', 'revenue', 'products', 'customers', or 'marketing' "
-        "unless the dataset clearly contains related columns (e.g., `revenue`, `price`, `customer_id`).\n"
-        "- Prefer to *reuse exact column names* when describing plots (for example: "
-        "'Plot a histogram of `age`', 'Compare readmission rates across `primary_diagnosis`').\n\n"
-        "Structure your response using these sections (markdown headings):\n"
-        "### Priority Charts\n"
-        "- List 4–8 specific chart ideas. For each, name the chart type (histogram, box plot, bar chart, scatter plot, "
-        "correlation heatmap, stacked bar, etc.) and the columns involved.\n"
-        "- Include at least one chart that looks at the target column (if one is mentioned in the context).\n\n"
-        "### Narrative Highlights\n"
-        "- Describe what patterns or hypotheses the viewer should pay attention to (for example: differences between "
-        "risk groups, trends across time, relationships between key numeric features).\n\n"
-        "### Segments Worth Comparing\n"
-        "- Suggest a few meaningful segments or cohorts based on categorical columns (e.g., department, region, "
-        "diagnosis group, vehicle type, grade level). Tie them to the inferred domain when possible, but keep the "
-        "language consistent with the actual columns you see.\n"
-        "- If no clear domain emerges, keep the wording generic and focus on statistically interesting partitions."
-    )
-    ai_message = _call_llm(role_prompt, state, stage_override=STAGE_DATA_VISUALIZATION)
-    eda_insights = _append_markdown_section(
-        state.get("eda_insights"),
-        "Visualization Plan",
-        ai_message.content or "",
-    )
-    updates = {
-        "eda_insights": eda_insights,
-        "messages": state["messages"] + [ai_message],
-    }
-    return _update_state(state, ai_message, next_stage=STAGE_DATA_MODELING, **updates)
 
+    # ------------------------------------------------------------------
+    # 1) Pull data and profile from the graph state
+    # ------------------------------------------------------------------
+    df = state.get("raw_dataset")
+    data_profile = state.get("data_profile") or {}
+    if not isinstance(data_profile, dict):
+        data_profile = {}
+
+    # Upstream context (business summary, previous notes, etc.)
+    context_block = _format_context_block(state)
+
+    # Lightweight schema description from the DataFrame
+    if getattr(df, "dtypes", None) is not None:
+        schema_lines = [
+            f"- {col}: {str(dtype)}"
+            for col, dtype in df.dtypes.items()
+        ]
+        schema_block = "\n".join(schema_lines)
+    else:
+        schema_block = "Schema not available (no DataFrame attached)."
+
+    # JSON-style view of the structured profile (numeric stats, corr, VIF, etc.)
+    data_profile_str = json.dumps(data_profile, indent=2, default=str)
+
+    # ------------------------------------------------------------------
+    # 2) Prompt: chart-specific, target-aware, JSON-emitting description
+    # ------------------------------------------------------------------
+    role_prompt = f"""
+You are the **EDA & Visualization specialist** for the Mini-Analyze project.
+
+You receive:
+- A tabular dataset (pandas DataFrame).
+- A lightweight schema description (column names and dtypes).
+- A `data_profile` object with:
+  * numeric_summary: per-column statistics including mean, std, min, max, skew, kurtosis.
+  * correlation_matrix: correlations between numeric columns.
+  * vif: Variance Inflation Factor values for numeric predictors.
+  * categorical_value_counts: top categories and their counts for each categorical column.
+
+The Streamlit app has already rendered:
+- Histograms and boxplots for each numeric column.
+- A correlation heatmap for numeric columns.
+- Bar charts for categorical columns.
+- (Optionally) a VIF table for numeric predictors.
+
+DATA SCHEMA
+-----------
+{schema_block}
+
+UPSTREAM CONTEXT
+----------------
+{context_block}
+
+DATA PROFILE (JSON-like)
+------------------------
+{data_profile_str}
+
+YOUR OBJECTIVES
+---------------
+1. Infer a **likely target column** (if any), based on:
+   - Column names containing words such as: `readmit`, `readmission`, `default`,
+     `churn`, `mortality`, `risk`, `label`, `target`, `is_`, `has_`, `outcome`.
+   - Binary or low-cardinality categorical columns that look like outcomes.
+   If you are unsure, list several candidates instead of guessing a single one.
+
+2. Produce a **chart-specific, insight-rich narrative** that:
+   - Refers explicitly to the charts:
+     * "In the histogram of `Age` ..."
+     * "The boxplot of `Age` vs `Readmission within 30 Days` ..."
+     * "In the correlation heatmap, `BMI` and `Weight` ..."
+     * "The VIF table shows ..."
+   - Talks about:
+     * skewness and heavy tails,
+     * outliers and their likely interpretation,
+     * strong positive/negative correlations,
+     * multicollinearity from high VIF values,
+     * categorical imbalance in bar charts.
+
+3. Emit a **concise, decision-focused summary** suitable for a busy stakeholder:
+   - Prefer actionable bullet points over long paragraphs.
+   - Emphasize *what the charts imply* for risk / outcomes / modeling,
+     not just what the charts look like.
+
+4. At the end, emit a **JSON summary** inside a ```json fenced block with:
+   - likely_primary_target: str or null
+   - target_candidates: list of strings
+   - high_risk_features: list of features strongly associated with the target or risk
+   - skewed_numeric_features: list of numeric columns with strong skewness or heavy tails
+   - high_vif_features: list of numeric columns with high VIF (e.g., > 5)
+   - categorical_imbalance_features: list of categorical columns with severe imbalance
+   - notes: list of short textual notes (strings) capturing any other key EDA warnings
+
+CRITICAL RULES
+--------------
+- Use exact column names as they appear in the schema. Do NOT invent new feature names.
+- Infer the domain (healthcare, automotive, education, retail, finance, etc.) only from
+  column names like `patient_id`, `readmission`, `price`, `student`, `order_id`, etc.
+  If the domain is unclear, speak in generic terms such as "records" or "entities".
+- Never hallucinate business entities, KPIs, or processes that are not implied by the columns.
+- When you mention relationships, tie them to the chart:
+  * Histograms/boxplots → distribution shape and outliers.
+  * Correlation heatmap → positive/negative correlations and multicollinearity risk.
+  * VIF table → which predictors are redundant or unstable.
+  * Bar charts → dominant categories and severe imbalance.
+- Be numerically *qualitative*: you may reference approximate values that are consistent
+  with the profile (e.g., "around 0.3", "around 60%"), but do not fabricate precise
+  numbers if they are not in the profile.
+
+OUTPUT FORMAT
+-------------
+**PART 1 — Human-readable markdown (for the report), with emoji headings:**
+
+Use exactly these sections (keep them short and decision-focused):
+
+### 📊 Dataset & Domain Overview
+- 2–4 bullet points summarizing what the dataset appears to represent, row/column counts,
+  and key variable types.
+
+### 📈 Univariate Distributions & Outliers
+- 3–6 bullet points describing important histograms and boxplots:
+  * which numeric variables are strongly right/left-skewed,
+  * which have heavy tails or extreme outliers,
+  * any obvious data-quality issues (e.g., impossible values).
+
+### 🔗 Relationships, Correlations, and VIF
+- 3–6 bullet points describing:
+  * 2–5 strongest correlations and their direction,
+  * any hints of non-linear relationships,
+  * professional interpretation of VIF:
+    - VIF > 5 → multicollinearity to watch;
+    - VIF > 10 → severe multicollinearity, explain why this is a problem for regression.
+
+### 🧩 Categorical Patterns
+- 3–6 bullet points describing:
+  * dominant categories,
+  * severe imbalance (one category dominating),
+  * how categorical patterns relate to the likely target where possible.
+
+### ✅ Implications for Modeling
+- **Promising Predictors:** bullet list of key features that appear most predictive of the target.
+- **Risks:** bullet list mentioning skewed targets, heavy tails, high VIF, severe class imbalance,
+  missingness, or any other modeling risk.
+- **Next Steps:** a short, numbered list (3–6 items) of concrete modeling or preprocessing actions.
+
+**PART 2 — JSON summary (for the backend), inside a fenced code block:**
+
+```json
+{{
+  "likely_primary_target": "column_name_or_null",
+  "target_candidates": ["...", "..."],
+  "high_risk_features": ["...", "..."],
+  "skewed_numeric_features": ["...", "..."],
+  "high_vif_features": ["...", "..."],
+  "categorical_imbalance_features": ["...", "..."],
+  "notes": ["short note 1", "short note 2"]
+}}
+```
+If you truly do not know a value, use: null or [] as appropriate.
+
+Do NOT put any text after the closing ``` of the JSON block.
+""".strip()
+
+    # ------------------------------------------------------------------
+    # 3) Call the LLM
+    # ------------------------------------------------------------------
+
+    ai_message = _call_llm(
+    role_prompt,
+    state,
+    stage_override=STAGE_DATA_VISUALIZATION,
+    )
+
+    # ------------------------------------------------------------------
+    # 4) Parse the JSON summary from the model output (if present)
+    # ------------------------------------------------------------------
+
+    eda_structured: Optional[dict[str, Any]] = None
+    
+    try:
+        json_block = _extract_json_block(ai_message.content)
+        if json_block:
+            eda_structured = json.loads(json_block)
+    except Exception:
+        # If parsing fails, we simply skip structured fields and keep the narrative.
+        eda_structured = None
+
+    # Attach structured EDA info back into the data_profile for downstream agents
+    updated_profile = dict(data_profile)
+    if eda_structured:
+        updated_profile["eda_structured"] = eda_structured
+
+    # ------------------------------------------------------------------
+    # 5) Update graph state and move to the Modeling stage
+    # ------------------------------------------------------------------
+
+    return _update_state(
+        state,
+        ai_message,
+        next_stage=STAGE_DATA_MODELING,
+        eda_insights=ai_message.content,
+        data_profile=updated_profile,
+    )
+    
 
 def data_modeling_agent(state: GraphState) -> GraphState:
     """

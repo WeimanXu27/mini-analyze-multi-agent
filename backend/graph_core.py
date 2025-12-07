@@ -244,6 +244,7 @@ def run_pipeline_on_dataframe(
 def run_eda_summary_on_dataframe(
     df,
     user_message: str | None = None,
+    data_profile: dict | None = None,
 ):
     """
     Lightweight helper for the Streamlit Data Visualization page.
@@ -252,14 +253,24 @@ def run_eda_summary_on_dataframe(
     EDA / visualization narrative produced by the data understanding and
     data visualization agents.
 
-    Inputs:
-      - df: pandas DataFrame already in memory
-      - user_message: optional high-level goal such as
+    Parameters
+    ----------
+    df:
+        Pandas DataFrame already loaded in memory.
+    user_message:
+        Optional text describing the user's goal, such as
         "Please help me understand and visualize this dataset."
+    data_profile:
+        Optional structured profile built on the Streamlit side
+        (numeric summary, correlations, VIF, categorical value counts, etc.).
 
-    Returns:
-      - eda_insights: markdown string combining EDA narrative and visualization plan
-      - data_profile: any structured profile stored in the graph state (may be None)
+    Returns
+    -------
+    eda_insights: str
+        Markdown string combining EDA narrative and visualization plan.
+    data_profile: dict | None
+        Structured profile stored in the graph state (may be None).
+        If the graph updates the profile, the updated version is returned.
     """
     if user_message is None:
         user_message = "Please help me understand and visualize this dataset."
@@ -268,9 +279,10 @@ def run_eda_summary_on_dataframe(
         "messages": [HumanMessage(content=user_message)],
         "stage": STAGE_BUSINESS_UNDERSTANDING,
         "raw_dataset": df,
-        # We do not require a prepared dataset for visualization-only use.
+        # Prepared dataset is not required for visualization-only use.
         "prepared_dataset": None,
-        "data_profile": None,
+        # Pass the structured profile from Streamlit into the graph.
+        "data_profile": data_profile,
         "eda_insights": None,
         "prep_advice": None,
         "model_outputs": None,
@@ -286,9 +298,9 @@ def run_eda_summary_on_dataframe(
     result_state: GraphState = graph.invoke(initial_state)
 
     eda_insights = (result_state.get("eda_insights") or "").strip()
-    data_profile = result_state.get("data_profile")
+    returned_profile = result_state.get("data_profile") or data_profile
 
-    return eda_insights, data_profile
+    return eda_insights, returned_profile
 
 
 def run_final_report_from_components(

@@ -9,6 +9,7 @@ from scipy.stats import describe
 import streamlit as st
 import io
 import base64
+import re
 
 from chatbot import chatbot_sidebar
 from utils import dataset_summary_caption, ensure_data_card
@@ -310,45 +311,68 @@ def render_categorical_analysis(df: pd.DataFrame, categorical_cols: Iterable[str
                     st.error(f"Error plotting {col_name}: {err}")
 
 
+def _strip_json_block(text: str) -> str:
+    """
+    Remove the trailing ```json ... ``` block (if any) from the agent output,
+    so the UI only shows the human-readable narrative.
+
+    The full text (including JSON) is still available if needed, but the
+    displayed summary and report only contain markdown narrative.
+    """
+    if not text:
+        return text
+
+    # Match ```json ... ``` (including newlines) in a non-greedy way
+    # Note: use [\s\S] (single backslash) inside a raw string to mean "any char".
+    pattern = r"```json[\s\S]*?```"
+    cleaned = re.sub(pattern, "", text).strip()
+    return cleaned
+
+
 def render_agent_summary_section(
     df: pd.DataFrame,
     numeric_cols: Iterable[str],
     categorical_cols: Iterable[str],
 ) -> None:
     """
-    Agent Summary section backed by the LangGraph EDA / visualization agent.
+    Render the Agent Summary section for the visualization page.
 
-    - Uses backend.graph_core.run_eda_summary_on_dataframe to generate a narrative.
-    - Falls back to a simple rule-based summary if the agent fails.
-    - Allows the user to further edit the generated text.
+    This function:
+      * Builds a structured data_profile (numeric stats, correlations, VIF,
+        categorical value counts) for the backend visualization agent.
+      * Calls the LangGraph EDA / visualization agent to generate a
+        chart-aware narrative.
+      * Falls back to a simple rule-based summary if the agent fails.
+      * Exposes an editable text area whose content is stored in
+        st.session_state["agent_viz_report"].
     """
     st.subheader("🤖 Agent Summary Report")
 
-    # Default helper text for first-time users
     default_text = (
         "Click **Generate Agent Summary Report** to let the agent summarize "
         "key patterns in the dataset (distributions, correlations, and "
         "categorical patterns). You can then edit the text below."
     )
 
-    # 1) Core text stored here: this is the "truth" the app uses.
+    # Core text used by the rest of the app.
     if "agent_viz_report" not in st.session_state:
         st.session_state["agent_viz_report"] = default_text
 
-    # 2) Widget value is stored separately, so editing will not conflict
-    #    with manual session_state assignments.
+    # Widget-level value so the text area and session_state stay in sync.
     if "agent_viz_report_input" not in st.session_state:
-        st.session_state["agent_viz_report_input"] = st.session_state["agent_viz_report"]
+        st.session_state["agent_viz_report_input"] = st.session_state[
+            "agent_viz_report"
+        ]
 
-    # Helper: keep agent_viz_report in sync when user edits the text area
     def _sync_agent_viz_report() -> None:
+        """Sync text area content back into agent_viz_report."""
         st.session_state["agent_viz_report"] = st.session_state.get(
             "agent_viz_report_input",
             st.session_state.get("agent_viz_report", default_text),
         )
 
-    # Helper: simple rule-based fallback summary (no LLM required)
     def _build_fallback_summary() -> str:
+        """Simple non-LLM fallback summary based on basic statistics."""
         lines: list[str] = []
         lines.append(
             f"The dataset contains {df.shape[0]:,} rows and {df.shape[1]} columns."
@@ -358,12 +382,11 @@ def render_agent_summary_section(
             f"{len(list(categorical_cols))} categorical columns."
         )
 
-        # Correlation highlight if available
         corr = st.session_state.get("correlation_matrix")
         if corr is not None and not corr.empty:
             try:
                 corr_abs = corr.abs()
-                # remove self-correlation by setting diagonal to 0
+                # Remove self-correlation
                 for c in corr_abs.columns:
                     corr_abs.loc[c, c] = 0.0
                 stacked = corr_abs.unstack().sort_values(ascending=False)
@@ -371,11 +394,11 @@ def render_agent_summary_section(
                 if not stacked.empty:
                     (col_a, col_b), max_val = stacked.index[0], stacked.iloc[0]
                     lines.append(
-                        f"The strongest linear relationship appears between "
+                        "The strongest linear relationship appears between "
                         f"`{col_a}` and `{col_b}` (|correlation| ≈ {max_val:.2f})."
                     )
             except Exception:
-                # If anything goes wrong, just skip correlation commentary
+                # If anything fails, quietly skip correlation commentary.
                 pass
 
         lines.append(
@@ -385,9 +408,48 @@ def render_agent_summary_section(
         )
         return "\n\n".join(lines)
 
-    # -----------------------------
-    # Generate / refresh via agent
-    # -----------------------------
+    # ------------------------------------------------------------------
+    # Build structured data_profile for the visualization agent.
+    # ------------------------------------------------------------------
+    numeric_cols_list = list(numeric_cols)
+    categorical_cols_list = list(categorical_cols)
+
+    scipy_stats = st.session_state.get("scipy_stats")
+    corr = st.session_state.get("correlation_matrix")
+    vif_df = st.session_state.get("vif_df")
+
+    # Top-k category counts per categorical column (useful for bar-chart reasoning).
+    categorical_value_counts: dict[str, dict[str, int]] = {}
+    for col in categorical_cols_list:
+        try:
+            vc = df[col].value_counts(dropna=False).head(15)
+            categorical_value_counts[col] = {
+                str(idx): int(val) for idx, val in vc.items()
+            }
+        except Exception:
+            continue
+
+    data_profile: dict[str, object] = {
+        "shape": {"rows": int(df.shape[0]), "columns": int(df.shape[1])},
+        "column_types": {
+            **{col: "numeric" for col in numeric_cols_list},
+            **{col: "categorical" for col in categorical_cols_list},
+        },
+        "numeric_summary": scipy_stats.to_dict(orient="index")
+        if isinstance(scipy_stats, pd.DataFrame)
+        else None,
+        "correlation_matrix": corr.to_dict()
+        if isinstance(corr, pd.DataFrame)
+        else None,
+        "vif": vif_df.to_dict(orient="records")
+        if isinstance(vif_df, pd.DataFrame)
+        else None,
+        "categorical_value_counts": categorical_value_counts,
+    }
+
+    # ------------------------------------------------------------------
+    # Trigger the agent to generate / refresh the summary.
+    # ------------------------------------------------------------------
     col1, col2 = st.columns([1, 3])
 
     with col1:
@@ -406,21 +468,24 @@ def render_agent_summary_section(
                     )
 
                 if eda_insights:
-                    # Update both the core text and the widget's text
-                    st.session_state["agent_viz_report"] = eda_insights
-                    st.session_state["agent_viz_report_input"] = eda_insights
+                    # Remove any trailing ```json ... ``` block for UI display
+                    cleaned_text = _strip_json_block(eda_insights)
+
+                    # Update both the core text and the widget's text with CLEAN narrative
+                    st.session_state["agent_viz_report"] = cleaned_text
+                    st.session_state["agent_viz_report_input"] = cleaned_text
                 else:
                     # No narrative returned → fall back to rule-based summary
                     fallback = _build_fallback_summary()
                     st.session_state["agent_viz_report"] = fallback
                     st.session_state["agent_viz_report_input"] = fallback
 
-                # Optionally cache the structured profile for other pages
+
+                # Cache the structured profile for potential reuse on other pages.
                 if data_profile is not None:
                     st.session_state["agent_data_profile"] = data_profile
 
             except Exception as err:
-                # If LangGraph fails for any reason, degrade gracefully
                 st.warning(
                     "The visualization agent could not generate a summary. "
                     "A simple rule-based summary has been provided instead."
@@ -435,12 +500,12 @@ def render_agent_summary_section(
             "The text is fully editable and will be saved in the report."
         )
 
-    # -----------------------------
-    # Editable text area
-    # -----------------------------
+    # ------------------------------------------------------------------
+    # Editable text area.
+    # ------------------------------------------------------------------
     st.text_area(
         "Agent's analysis and recommendations:",
-        key="agent_viz_report_input",   # 👈 不再传 value=，只靠 session_state
+        key="agent_viz_report_input",
         height=500,
         help=(
             "This section contains the AI agent's summary of the visualizations "
