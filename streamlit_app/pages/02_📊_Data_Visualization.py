@@ -313,20 +313,27 @@ def render_categorical_analysis(df: pd.DataFrame, categorical_cols: Iterable[str
 
 def _strip_json_block(text: str) -> str:
     """
-    Remove the trailing ```json ... ``` block (if any) from the agent output,
-    so the UI only shows the human-readable narrative.
+    Remove a trailing fenced JSON block (```json ... ```) if present.
 
-    The full text (including JSON) is still available if needed, but the
-    displayed summary and report only contain markdown narrative.
+    We keep only the human-readable markdown part that should appear in
+    the Agent Summary panel and the PDF report.
     """
     if not text:
-        return text
+        return ""
 
-    # Match ```json ... ``` (including newlines) in a non-greedy way
-    # Note: use [\s\S] (single backslash) inside a raw string to mean "any char".
-    pattern = r"```json[\s\S]*?```"
-    cleaned = re.sub(pattern, "", text).strip()
-    return cleaned
+    # Work on a lower-cased copy for robust matching.
+    lower_text = text.lower()
+
+    # Look for common patterns like ```json or ``` json.
+    for needle in ("```json", "``` json"):
+        idx = lower_text.find(needle)
+        if idx != -1:
+            # Return everything before the JSON fence.
+            return text[:idx].rstrip()
+
+    # No JSON fence found – just trim surrounding whitespace.
+    return text.strip()
+
 
 
 def render_agent_summary_section(

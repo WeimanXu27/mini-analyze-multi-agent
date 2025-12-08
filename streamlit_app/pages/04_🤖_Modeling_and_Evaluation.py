@@ -135,7 +135,8 @@ def display_model_results(
         if not isinstance(content, pd.DataFrame):
             continue
 
-        cols_lower = {c.lower() for c in content.columns}
+        # Robust: column labels may be strings or integers.
+        cols_lower = {str(c).lower() for c in content.columns}
 
         # Metrics table: has "Metric" and "Value".
         if {"metric", "value"}.issubset(cols_lower):
@@ -158,7 +159,7 @@ def display_model_results(
             continue
 
         # K-means cluster counts.
-        if {"cluster", "count"}.issubset({c.capitalize() for c in content.columns}):
+        if {"cluster", "count"}.issubset(cols_lower):
             cluster_counts_df = content
             continue
 
@@ -168,7 +169,7 @@ def display_model_results(
     # 3a. Metrics-based narrative.
     # ------------------------------------------------------------
     if metrics_df is not None:
-        col_map = {c.lower(): c for c in metrics_df.columns}
+        col_map = {str(c).lower(): c for c in metrics_df.columns}
         mcol = col_map.get("metric")
         vcol = col_map.get("value")
 
@@ -296,7 +297,7 @@ def display_model_results(
     # ------------------------------------------------------------
     if feature_importance_df is not None:
         try:
-            col_map = {c.lower(): c for c in feature_importance_df.columns}
+            col_map = {str(c).lower(): c for c in feature_importance_df.columns}
             feature_col = (
                 col_map.get("feature")
                 or col_map.get("variable")
@@ -316,7 +317,7 @@ def display_model_results(
             feat_parts = [
                 f"{row[feature_col]} ({row[importance_col]:.3f})"
                 for _, row in top_feats.iterrows()
-                if isinstance(row[importance_col], (int, float))
+                if isinstance(row[importance_col], (int, float, float))
             ]
             if feat_parts:
                 detailed_lines.append(
@@ -375,7 +376,6 @@ def display_model_results(
 
     extra_context = "\n\n".join(extended_context_parts) if extended_context_parts else None
 
-    # ✅ Correct call to the helper in backend/agents.py
     modeling_ai_evaluation = summarize_model_performance_with_llm(
         model_name=best_model_name,
         problem_type=problem_type,
@@ -387,7 +387,7 @@ def display_model_results(
 
     st.session_state["modeling_ai_evaluation"] = modeling_ai_evaluation
 
-    # Display the AI evaluation on the page (no chatbot() needed).
+    # Display the AI evaluation on the page.
     if modeling_ai_evaluation:
         st.markdown("---")
         st.markdown("### 🤖 AI Evaluation of This Model")
